@@ -1,23 +1,44 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { navbarStyles as styles } from "../assets/dummyStyles";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+// src/components/Navbar.jsx
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import { FaBars, FaTimes, FaUser, FaSignOutAlt } from "react-icons/fa";
 import logo from "../assets/logocar.png";
-import { FaBars, FaSignOutAlt, FaTimes, FaUser } from "react-icons/fa";
+import { navbarStyles as styles } from "../assets/dummyStyles";
+import axios from "axios";
+
+const LOGOUT_ENDPOINT = "/api/auth/logout";
 
 const Navbar = () => {
-  const [scrolled, setScrolled] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(
-    () => !!localStorage.getItem("authToken"),
+    () => !!localStorage.getItem("token"),
   );
-  const location = useLocation();
+  const [user, setUser] = useState(() => {
+    try {
+      const raw = localStorage.getItem("user");
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [scrolled, setScrolled] = useState(false);
   const navigate = useNavigate();
-  const buttonRef = useRef(null);
+  const location = useLocation();
   const menuRef = useRef(null);
+  const buttonRef = useRef(null);
+  const abortRef = useRef(null);
+
+  const base = "http://localhost:5000";
+  const api = axios.create({
+    baseURL: base,
+    headers: { Accept: "application/json" },
+  });
+
   const navLinks = [
     { to: "/", label: "Home" },
     { to: "/cars", label: "Cars" },
     { to: "/contact", label: "Contact" },
+    { to: "/bookings", label: "My Bookings" },
   ];
 
   useEffect(() => {
@@ -26,25 +47,120 @@ const Navbar = () => {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  const validateToken = useCallback(
+    async (signal) => {
+      const token = localStorage.getItem("token");
+      if (!token) {
+        setIsLoggedIn(false);
+        setUser(null);
+        return;
+      }
+
+      try {
+        const res = await api.get(ME_ENDPOINT, {
+          signal,
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        const profile = res?.data?.user ?? res?.data ?? null;
+        if (profile) {
+          setIsLoggedIn(true);
+          setUser(profile);
+          try {
+            localStorage.setItem("user", JSON.stringify(profile));
+          } catch {}
+        } else {
+          setIsLoggedIn(true);
+          setUser(null);
+        }
+      } catch (err) {
+        if (
+          axios.isAxiosError(err) &&
+          err.response &&
+          err.response.status === 401
+        ) {
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+          setIsLoggedIn(false);
+          setUser(null);
+        } else {
+          setUser(null);
+        }
+      }
+    },
+    [api],
+  );
+
   useEffect(() => {
-    const handleStorageChange = () => {
-      setIsLoggedIn(!!localStorage.getItem("authToken"));
+    if (abortRef.current) {
+      try {
+        abortRef.current.abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    validateToken(controller.signal);
+
+    return () => {
+      try {
+        controller.abort();
+      } catch {}
+      abortRef.current = null;
+    };
+  }, [validateToken]);
+
+  useEffect(() => {
+    const handleStorageChange = (ev) => {
+      if (ev.key === "token" || ev.key === "user") {
+        if (abortRef.current) {
+          try {
+            abortRef.current.abort();
+          } catch {}
+        }
+        const controller = new AbortController();
+        abortRef.current = controller;
+        validateToken(controller.signal);
+      }
     };
     window.addEventListener("storage", handleStorageChange);
     return () => window.removeEventListener("storage", handleStorageChange);
-  }, []);
+  }, [validateToken]);
+
+  const handleLogout = useCallback(async () => {
+    const token = localStorage.getItem("token");
+    if (token) {
+      try {
+        await api.post(
+          LOGOUT_ENDPOINT,
+          {},
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            timeout: 2000,
+          },
+        );
+      } catch {}
+    }
+
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    setIsLoggedIn(false);
+    setUser(null);
+    setIsOpen(false);
+
+    navigate("/", { replace: true });
+  }, [api, navigate]);
 
   useEffect(() => {
-    setIsLoggedIn(!!localStorage.getItem("authToken"));
     setIsOpen(false);
+    setIsLoggedIn(!!localStorage.getItem("token"));
+    try {
+      const raw = localStorage.getItem("user");
+      setUser(raw ? JSON.parse(raw) : null);
+    } catch {
+      setUser(null);
+    }
   }, [location]);
-
-  const handleLogout = useCallback(() => {
-    localStorage.removeItem("authToken");
-    setIsLoggedIn(false);
-    navigate("/", { replace: true });
-    setIsOpen(false);
-  }, [navigate]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -84,101 +200,110 @@ const Navbar = () => {
   };
 
   return (
-    <nav>
-      <div
-        className={`${styles.nav.base} ${scrolled ? styles.nav.scrolled : styles.nav.notScrolled}`}
-        aria-label="Main navigation"
-      >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-center">
-            <div
-              className={`${styles.floatingNav.base} ${scrolled ? styles.floatingNav.scrolled : styles.floatingNav.notScrolled}`}
-              role="region"
-              aria-roledescription="navigation"
-            >
-              <div className="flex items-center justify-between gap-4">
-                <Link to="/" className="flex items-center">
-                  <div className={styles.logoContainer}>
-                    <img
-                      src={logo}
-                      alt="logo"
-                      className="h-[1em] w-auto block"
-                      style={{ display: "block", objectFit: "contain" }}
-                    />
-                    <span className={styles.logoText}>KARZONE</span>
-                  </div>
-                </Link>
-                <div className={styles.navLinksContainer}>
-                  <div className={styles.navLinksInner}>
-                    {navLinks.map((link, index) => (
-                      <React.Fragment key={link.to}>
-                        <Link
-                          to={link.to}
-                          className={`${styles.navLink.base} ${
-                            isActive(link.to)
-                              ? styles.navLink.active
-                              : styles.navLink.inactive
-                          }`}
-                        >
-                          {link.label}
-                        </Link>
-                        {index < navLinks.length - 1 && (
-                          <div
-                            className={styles.separator}
-                            aria-hidden="true"
-                          />
-                        )}
-                      </React.Fragment>
-                    ))}
-                  </div>
+    <nav
+      className={`${styles.nav.base} ${
+        scrolled ? styles.nav.scrolled : styles.nav.notScrolled
+      }`}
+      aria-label="Main navigation"
+    >
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex justify-center">
+          <div
+            className={`${styles.floatingNav.base} ${
+              scrolled
+                ? styles.floatingNav.scrolled
+                : styles.floatingNav.notScrolled
+            }`}
+            role="region"
+            aria-roledescription="navigation"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <Link to="/" className="flex items-center">
+                <div className={styles.logoContainer}>
+                  <img
+                    src={logo}
+                    alt="Karzone logo"
+                    className="h-[1em] w-auto block"
+                    style={{ display: "block", objectFit: "contain" }}
+                  />
+                  <span className={styles.logoText}>KARZONE</span>
                 </div>
-                <div className={styles.userActions}>
-                  {isLoggedIn ? (
-                    <button
-                      onClick={handleLogout}
-                      className={styles.authButton}
-                      aria-label="Logout"
-                    >
-                      <FaSignOutAlt className="text-base" />
-                      <span className={styles.authText}>Logout</span>
-                    </button>
-                  ) : (
-                    <button
-                      to="/login"
-                      className={styles.authButton}
-                      aria-label="Login"
-                    >
-                      <FaUser className="text-base" />
-                      <span className={styles.authText}>Login</span>
-                    </button>
-                  )}
+              </Link>
+
+              <div className={styles.navLinksContainer}>
+                <div className={styles.navLinksInner}>
+                  {navLinks.map((link, index) => (
+                    <React.Fragment key={link.to}>
+                      <Link
+                        to={link.to}
+                        className={`${styles.navLink.base} ${
+                          isActive(link.to)
+                            ? styles.navLink.active
+                            : styles.navLink.inactive
+                        }`}
+                      >
+                        {link.label}
+                      </Link>
+
+                      {index < navLinks.length - 1 && (
+                        <div className={styles.separator} aria-hidden="true" />
+                      )}
+                    </React.Fragment>
+                  ))}
                 </div>
-                <div className="md:hidden flex items-center">
+              </div>
+
+              <div className={styles.userActions}>
+                {isLoggedIn ? (
                   <button
-                    onClick={() => setIsOpen((p) => !p)}
-                    aria-label={isOpen ? "Close menu" : "Open menu"}
-                    aria-expanded={isOpen}
-                    aria-controls="mobile-menu"
-                    className={styles.mobileAuthButton}
-                    ref={buttonRef}
+                    onClick={handleLogout}
+                    className={styles.authButton}
+                    aria-label="Logout"
+                    title={user?.name || "Logout"}
                   >
-                    {isOpen ? (
-                      <FaTimes className="h-5 w-5" />
-                    ) : (
-                      <FaBars className="h-5 w-5" />
-                    )}
+                    <FaSignOutAlt className="text-base" />
+                    <span className={styles.authText}>Logout</span>
                   </button>
-                </div>
+                ) : (
+                  <Link
+                    to="/login"
+                    className={styles.authButton}
+                    aria-label="Login"
+                  >
+                    <FaUser className="text-base" />
+                    <span className={styles.authText}>Login</span>
+                  </Link>
+                )}
+              </div>
+
+              <div className="md:hidden flex items-center">
+                <button
+                  ref={buttonRef}
+                  onClick={() => setIsOpen((p) => !p)}
+                  className={styles.mobileMenuButton}
+                  aria-expanded={isOpen}
+                  aria-controls="mobile-menu"
+                  aria-label={isOpen ? "Close menu" : "Open menu"}
+                >
+                  {isOpen ? (
+                    <FaTimes className="h-5 w-5" />
+                  ) : (
+                    <FaBars className="h-5 w-5" />
+                  )}
+                </button>
               </div>
             </div>
           </div>
         </div>
       </div>
+
       <div
         id="mobile-menu"
         ref={menuRef}
+        className={`${styles.mobileMenu.container} ${
+          isOpen ? styles.mobileMenu.open : styles.mobileMenu.closed
+        }`}
         aria-hidden={!isOpen}
-        className={`${styles.mobileMenu.container} ${isOpen ? styles.mobileMenu.open : styles.mobileMenu.closed}`}
       >
         <div className={styles.mobileMenuInner}>
           <div className="px-4 pt-3 pb-4 space-y-2">
@@ -188,13 +313,19 @@ const Navbar = () => {
                   key={link.to}
                   to={link.to}
                   onClick={() => setIsOpen(false)}
-                  className={`${styles.mobileLink.base} ${isActive(link.to) ? styles.mobileLink.active : styles.mobileLink.inactive}`}
+                  className={`${styles.mobileLink.base} ${
+                    isActive(link.to)
+                      ? styles.mobileLink.active
+                      : styles.mobileLink.inactive
+                  }`}
                 >
                   {link.label}
                 </Link>
               ))}
             </div>
+
             <div className={styles.divider} />
+
             <div className="pt-1">
               {isLoggedIn ? (
                 <button
@@ -207,8 +338,8 @@ const Navbar = () => {
               ) : (
                 <Link
                   to="/login"
-                  className={styles.mobileAuthButton}
                   onClick={() => setIsOpen(false)}
+                  className={styles.mobileAuthButton}
                 >
                   <FaUser className="mr-3 text-base" />
                   Login

@@ -133,7 +133,7 @@ const Footer = () => {
           </div>
         </div>
         <div className={styles.copyright}>
-          <p>&copy; 2026 KARZONE. All rights reserved.</p>
+          <p>&copy; {new Date().getFullYear()} KARZONE. All rights reserved.</p>
           <p className="mt-3 md:mt-0">
             Designed by{" "}
             <a href="https://www.facebook.com/profile.php?id=100084052057782&locale=ar_AR" target="_blank" rel="noopener noreferrer" className={styles.designerLink}>Omar Ali</a>
